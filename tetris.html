@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>俄罗斯方块</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --text: #e6edf3;
+      --muted: #8b9cb3;
+      --accent: #58a6ff;
+      --grid: #2d3a4d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      background: radial-gradient(ellipse 80% 60% at 50% 0%, #1c2836 0%, var(--bg) 55%);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    h1 {
+      font-weight: 600;
+      font-size: 1.5rem;
+      letter-spacing: 0.05em;
+      margin: 0 0 1rem;
+      color: var(--muted);
+    }
+    .wrap {
+      display: flex;
+      gap: 1.5rem;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: center;
+    }
+    .board-wrap {
+      padding: 12px;
+      background: var(--panel);
+      border-radius: 12px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+    canvas#game {
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      border-radius: 4px;
+      background: #0d1117;
+    }
+    aside {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      min-width: 160px;
+    }
+    .card {
+      background: var(--panel);
+      border-radius: 10px;
+      padding: 1rem;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    }
+    .card h2 {
+      margin: 0 0 0.5rem;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .stats p {
+      margin: 0.25rem 0;
+      font-size: 1.1rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .stats strong { color: var(--accent); }
+    #next {
+      display: block;
+      margin: 0 auto;
+      background: #0d1117;
+      border-radius: 4px;
+    }
+    .help {
+      font-size: 0.8rem;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+    .help kbd {
+      display: inline-block;
+      padding: 0.1em 0.45em;
+      border-radius: 4px;
+      background: #0d1117;
+      border: 1px solid var(--grid);
+      font-family: inherit;
+      font-size: 0.85em;
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+    .overlay.visible { display: flex; }
+    .overlay .box {
+      background: var(--panel);
+      padding: 2rem 2.5rem;
+      border-radius: 12px;
+      text-align: center;
+      max-width: 90vw;
+    }
+    .overlay h3 { margin: 0 0 0.5rem; font-size: 1.25rem; }
+    .overlay p { margin: 0 0 1rem; color: var(--muted); }
+    button {
+      cursor: pointer;
+      font: inherit;
+      padding: 0.6rem 1.4rem;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #0d1117;
+      font-weight: 600;
+    }
+    button:hover { filter: brightness(1.08); }
+    button:active { transform: scale(0.98); }
+  </style>
+</head>
+<body>
+  <h1>俄罗斯方块</h1>
+  <div class="wrap">
+    <div class="board-wrap">
+      <canvas id="game" width="300" height="600" aria-label="游戏区域"></canvas>
+    </div>
+    <aside>
+      <div class="card stats">
+        <h2>分数</h2>
+        <p><strong id="score">0</strong></p>
+        <h2>等级</h2>
+        <p><strong id="level">1</strong></p>
+        <h2>消除行</h2>
+        <p><strong id="lines">0</strong></p>
+      </div>
+      <div class="card">
+        <h2>下一个</h2>
+        <canvas id="next" width="120" height="120"></canvas>
+      </div>
+      <div class="card help">
+        <kbd>←</kbd> <kbd>→</kbd> 移动<br />
+        <kbd>↓</kbd> 软降<br />
+        <kbd>↑</kbd> / <kbd>Z</kbd> 旋转<br />
+        <kbd>空格</kbd> 硬降<br />
+        <kbd>P</kbd> 暂停
+      </div>
+    </aside>
+  </div>
+
+  <div id="overlay" class="overlay" role="dialog" aria-modal="true">
+    <div class="box">
+      <h3 id="overlayTitle">游戏结束</h3>
+      <p id="overlayMsg">按按钮重新开始</p>
+      <button type="button" id="restartBtn">重新开始</button>
+    </div>
+  </div>
+
+  <script>
+(function () {
+  const COLS = 10;
+  const ROWS = 20;
+  const CELL = 30;
+
+  const COLORS = {
+    I: "#00f0f0",
+    O: "#f0f000",
+    T: "#a000f0",
+    S: "#00f000",
+    Z: "#f00000",
+    J: "#0000f0",
+    L: "#f0a000",
+    ghost: "rgba(255,255,255,0.15)",
+    grid: "#1e2a3a",
+  };
+
+  const SHAPES = {
+    I: [[1, 1, 1, 1]],
+    O: [
+      [1, 1],
+      [1, 1],
+    ],
+    T: [
+      [0, 1, 0],
+      [1, 1, 1],
+    ],
+    S: [
+      [0, 1, 1],
+      [1, 1, 0],
+    ],
+    Z: [
+      [1, 1, 0],
+      [0, 1, 1],
+    ],
+    J: [
+      [1, 0, 0],
+      [1, 1, 1],
+    ],
+    L: [
+      [0, 0, 1],
+      [1, 1, 1],
+    ],
+  };
+
+  const TYPES = Object.keys(SHAPES);
+
+  function rotate(matrix, dir) {
+    const rows = matrix.length;
+    const cols = matrix[0].length;
+    const out = Array.from({ length: cols }, () => Array(rows).fill(0));
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (dir > 0) out[c][rows - 1 - r] = matrix[r][c];
+        else out[cols - 1 - c][r] = matrix[r][c];
+      }
+    }
+    return out;
+  }
+
+  function cloneGrid(g) {
+    return g.map((row) => row.slice());
+  }
+
+  let grid = [];
+  let piece = null;
+  let nextPiece = null;
+  let bag = [];
+  let score = 0;
+  let lines = 0;
+  let level = 1;
+  let tickMs = 800;
+  let lastTick = 0;
+  let paused = false;
+  let gameOver = false;
+  let animating = false;
+
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const nextCanvas = document.getElementById("next");
+  const nextCtx = nextCanvas.getContext("2d");
+  const elScore = document.getElementById("score");
+  const elLevel = document.getElementById("level");
+  const elLines = document.getElementById("lines");
+  const overlay = document.getElementById("overlay");
+  const overlayTitle = document.getElementById("overlayTitle");
+  const overlayMsg = document.getElementById("overlayMsg");
+  const restartBtn = document.getElementById("restartBtn");
+
+  function emptyGrid() {
+    return Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+  }
+
+  function refillBag() {
+    bag = TYPES.slice();
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+  }
+
+  function nextFromBag() {
+    if (bag.length === 0) refillBag();
+    const type = bag.pop();
+    const matrix = SHAPES[type].map((row) => row.slice());
+    return { type, matrix };
+  }
+
+  function drawCell(x, y, color, alpha = 1) {
+    const px = x * CELL;
+    const py = y * CELL;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
+    ctx.strokeStyle = "rgba(255,255,255,0.25)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(px + 0.5, py + 0.5, CELL - 1, CELL - 1);
+    ctx.globalAlpha = 1;
+  }
+
+  function drawBoard() {
+    ctx.fillStyle = "#0d1117";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const t = grid[r][c];
+        if (t) drawCell(c, r, COLORS[t]);
+        else {
+          ctx.fillStyle = COLORS.grid;
+          ctx.fillRect(c * CELL + 1, r * CELL + 1, CELL - 2, CELL - 2);
+        }
+      }
+    }
+    if (piece && !animating) {
+      const ghost = lowestValidY();
+      for (let r = 0; r < piece.matrix.length; r++) {
+        for (let c = 0; c < piece.matrix[r].length; c++) {
+          if (!piece.matrix[r][c]) continue;
+          const gx = piece.x + c;
+          const gy = ghost + r;
+          if (gy >= 0) drawCell(gx, gy, COLORS.ghost, 0.5);
+        }
+      }
+      for (let r = 0; r < piece.matrix.length; r++) {
+        for (let c = 0; c < piece.matrix[r].length; c++) {
+          if (!piece.matrix[r][c]) continue;
+          const gx = piece.x + c;
+          const gy = piece.y + r;
+          if (gy >= 0) drawCell(gx, gy, COLORS[piece.type]);
+        }
+      }
+    }
+  }
+
+  function drawNext() {
+    const nc = 30;
+    nextCtx.fillStyle = "#0d1117";
+    nextCtx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
+    if (!nextPiece) return;
+    const m = nextPiece.matrix;
+    const mw = m[0].length;
+    const mh = m.length;
+    const ox = (nextCanvas.width - mw * nc) / 2;
+    const oy = (nextCanvas.height - mh * nc) / 2;
+    for (let r = 0; r < mh; r++) {
+      for (let c = 0; c < mw; c++) {
+        if (!m[r][c]) continue;
+        nextCtx.fillStyle = COLORS[nextPiece.type];
+        nextCtx.fillRect(ox + c * nc + 1, oy + r * nc + 1, nc - 2, nc - 2);
+      }
+    }
+  }
+
+  function valid(p, ox, oy) {
+    const m = p.matrix;
+    for (let r = 0; r < m.length; r++) {
+      for (let c = 0; c < m[r].length; c++) {
+        if (!m[r][c]) continue;
+        const x = ox + c;
+        const y = oy + r;
+        if (x < 0 || x >= COLS || y >= ROWS) return false;
+        if (y >= 0 && grid[y][x]) return false;
+      }
+    }
+    return true;
+  }
+
+  function lowestValidY() {
+    let y = piece.y;
+    while (valid(piece, piece.x, y + 1)) y++;
+    return y;
+  }
+
+  function merge() {
+    const m = piece.matrix;
+    for (let r = 0; r < m.length; r++) {
+      for (let c = 0; c < m[r].length; c++) {
+        if (!m[r][c]) continue;
+        const y = piece.y + r;
+        const x = piece.x + c;
+        if (y >= 0) grid[y][x] = piece.type;
+      }
+    }
+  }
+
+  function clearLines() {
+    const full = [];
+    for (let r = ROWS - 1; r >= 0; r--) {
+      if (grid[r].every((cell) => cell !== 0)) full.push(r);
+    }
+    if (full.length === 0) return;
+    for (const r of full) grid.splice(r, 1);
+    for (let i = 0; i < full.length; i++) {
+      grid.unshift(Array(COLS).fill(0));
+    }
+    const n = full.length;
+    const points = [0, 100, 300, 500, 800][n] * level;
+    score += points;
+    lines += n;
+    level = 1 + ((lines / 10) | 0);
+    tickMs = Math.max(120, 800 - (level - 1) * 65);
+    elScore.textContent = String(score);
+    elLevel.textContent = String(level);
+    elLines.textContent = String(lines);
+  }
+
+  function pullNext() {
+    if (!nextPiece) nextPiece = nextFromBag();
+    piece = {
+      type: nextPiece.type,
+      matrix: nextPiece.matrix.map((row) => row.slice()),
+      x: Math.floor((COLS - nextPiece.matrix[0].length) / 2),
+      y: 0,
+    };
+    nextPiece = nextFromBag();
+    drawNext();
+    if (!valid(piece, piece.x, piece.y)) {
+      gameOver = true;
+      overlayTitle.textContent = "游戏结束";
+      overlayMsg.textContent = "最终分数：" + score;
+      overlay.classList.add("visible");
+      return false;
+    }
+    return true;
+  }
+
+  function tryMove(dx, dy) {
+    if (!piece || gameOver || paused || animating) return;
+    if (valid(piece, piece.x + dx, piece.y + dy)) {
+      piece.x += dx;
+      piece.y += dy;
+      drawBoard();
+    }
+  }
+
+  function tryRotate(dir) {
+    if (!piece || gameOver || paused || animating) return;
+    const kicked = [
+      [0, 0],
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [-2, 0],
+      [2, 0],
+    ];
+    const rotated = rotate(piece.matrix, dir);
+    const old = piece.matrix;
+    piece.matrix = rotated;
+    for (const [kx, ky] of kicked) {
+      if (valid(piece, piece.x + kx, piece.y + ky)) {
+        piece.x += kx;
+        piece.y += ky;
+        drawBoard();
+        return;
+      }
+    }
+    piece.matrix = old;
+  }
+
+  function softDrop() {
+    if (!piece || gameOver || paused || animating) return;
+    if (valid(piece, piece.x, piece.y + 1)) {
+      piece.y++;
+      score += 1;
+      elScore.textContent = String(score);
+      drawBoard();
+    } else {
+      lockPiece();
+    }
+  }
+
+  function hardDrop() {
+    if (!piece || gameOver || paused || animating) return;
+    const drop = lowestValidY() - piece.y;
+    piece.y += drop;
+    score += drop * 2;
+    elScore.textContent = String(score);
+    drawBoard();
+    lockPiece();
+  }
+
+  function lockPiece() {
+    merge();
+    clearLines();
+    if (gameOver) return;
+    if (!pullNext()) return;
+    drawBoard();
+  }
+
+  function tick(now) {
+    if (!gameOver && !paused && !animating && piece) {
+      if (now - lastTick >= tickMs) {
+        lastTick = now;
+        if (valid(piece, piece.x, piece.y + 1)) {
+          piece.y++;
+          drawBoard();
+        } else {
+          lockPiece();
+        }
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function reset() {
+    grid = emptyGrid();
+    score = 0;
+    lines = 0;
+    level = 1;
+    tickMs = 800;
+    lastTick = performance.now();
+    paused = false;
+    gameOver = false;
+    animating = false;
+    bag = [];
+    nextPiece = null;
+    elScore.textContent = "0";
+    elLevel.textContent = "1";
+    elLines.textContent = "0";
+    overlay.classList.remove("visible");
+    bag = [];
+    nextPiece = null;
+    pullNext();
+    drawBoard();
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.target !== document.body && e.target !== canvas) return;
+    if (overlay.classList.contains("visible")) {
+      if (e.code === "Enter" || e.code === "Space") {
+        e.preventDefault();
+        reset();
+      }
+      return;
+    }
+    switch (e.code) {
+      case "ArrowLeft":
+        e.preventDefault();
+        tryMove(-1, 0);
+        break;
+      case "ArrowRight":
+        e.preventDefault();
+        tryMove(1, 0);
+        break;
+      case "ArrowDown":
+        e.preventDefault();
+        softDrop();
+        break;
+      case "ArrowUp":
+        e.preventDefault();
+        tryRotate(1);
+        break;
+      case "KeyZ":
+        e.preventDefault();
+        tryRotate(-1);
+        break;
+      case "Space":
+        e.preventDefault();
+        hardDrop();
+        break;
+      case "KeyP":
+        e.preventDefault();
+        paused = !paused;
+        if (!paused) lastTick = performance.now();
+        drawBoard();
+        break;
+      default:
+        break;
+    }
+  });
+
+  restartBtn.addEventListener("click", reset);
+
+  window.addEventListener("focus", () => {
+    if (!gameOver) lastTick = performance.now();
+  });
+
+  reset();
+  requestAnimationFrame(tick);
+})();
+  </script>
+</body>
+</html>
